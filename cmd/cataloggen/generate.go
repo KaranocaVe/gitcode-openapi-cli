@@ -7,15 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/url"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/iancoleman/strcase"
 	"github.com/karanocave/gitcode-openapi-cli/internal/catalog"
-	"github.com/rest-sh/restish/cli"
-	"github.com/rest-sh/restish/openapi"
 )
 
 type object = map[string]any
@@ -33,50 +31,12 @@ func generate(data []byte) ([]byte, int, string, error) {
 	if err != nil {
 		return nil, 0, "", err
 	}
-	normal, metadata, err := normalize(spec)
+	normal, operations, err := normalize(spec)
 	if err != nil {
 		return nil, 0, "", err
 	}
 	digest := fmt.Sprintf("%x", sha256.Sum256(normal))
-	origin, _ := url.Parse(catalog.APIOrigin)
-	// A synthetic local location disables remote specification discovery.
-	location := url.URL{Path: "/__gitcode_openapi__.json"}
-	api, err := openapi.New().Load(*origin, location, &http.Response{
-		Body: io.NopCloser(bytes.NewReader(normal)),
-	})
-	if err != nil {
-		return nil, 0, "", err
-	}
-	result := catalog.Catalog{Source: catalog.SourceURL, Digest: digest}
-	for _, op := range api.Operations {
-		path, ok := strings.CutPrefix(op.URITemplate, catalog.APIOrigin)
-		if !ok {
-			return nil, 0, "", fmt.Errorf("Restish resolved an unexpected URL for %s", op.Name)
-		}
-		key := op.Method + " " + path
-		entry, ok := metadata[key]
-		if !ok || op.Name != entry.Name {
-			return nil, 0, "", fmt.Errorf("Restish returned an unexpected operation %s (%s)", key, op.Name)
-		}
-		if err := validateRestishFlags(op); err != nil {
-			return nil, 0, "", fmt.Errorf("%s: %w", key, err)
-		}
-		delete(metadata, key)
-		entry.Path, entry.Method = path, op.Method
-		entry.Short, entry.Long = op.Short, withoutGeneratedExample(op.Long)
-		entry.Deprecated = op.Deprecated != ""
-		entry.BodyMediaType = op.BodyMediaType
-		entry.PathParams = catalogParams(op.PathParams)
-		entry.QueryParams = catalogParams(op.QueryParams)
-		entry.HeaderParams = catalogParams(op.HeaderParams)
-		slices.SortFunc(entry.PathParams, func(a, b catalog.Param) int {
-			return strings.Index(path, "{"+a.Name+"}") - strings.Index(path, "{"+b.Name+"}")
-		})
-		result.Commands = append(result.Commands, entry)
-	}
-	if len(metadata) != 0 {
-		return nil, 0, "", fmt.Errorf("Restish omitted %d operations", len(metadata))
-	}
+	result := catalog.Catalog{Source: catalog.SourceURL, Digest: digest, Commands: operations}
 	slices.SortFunc(result.Commands, func(a, b catalog.Operation) int {
 		return strings.Compare(a.Version+"/"+a.Name, b.Version+"/"+b.Name)
 	})
@@ -101,7 +61,7 @@ func decodeSpec(data []byte) (object, error) {
 	return spec, nil
 }
 
-func normalize(spec object) ([]byte, map[string]catalog.Operation, error) {
+func normalize(spec object) ([]byte, []catalog.Operation, error) {
 	if err := cleanExtensionsAndRefs(spec); err != nil {
 		return nil, nil, err
 	}
@@ -116,14 +76,14 @@ func normalize(spec object) ([]byte, map[string]catalog.Operation, error) {
 	if !ok || len(paths) == 0 {
 		return nil, nil, errors.New("OpenAPI document has no paths")
 	}
-	metadata := make(map[string]catalog.Operation)
+	var operations []catalog.Operation
 	names := make(map[string]string)
-	for path, raw := range paths {
+	for _, path := range slices.Sorted(maps.Keys(paths)) {
 		if strings.HasPrefix(path, "x-") {
 			continue
 		}
 		match := apiPath.FindStringSubmatch(path)
-		item, ok := raw.(object)
+		item, ok := paths[path].(object)
 		if match == nil || !ok || strings.Contains(path, "//") || hasDotSegment(path) {
 			return nil, nil, fmt.Errorf("invalid API path %q", path)
 		}
@@ -152,16 +112,18 @@ func normalize(spec object) ([]byte, map[string]catalog.Operation, error) {
 				return nil, nil, fmt.Errorf("%s %s: %w", method, path, err)
 			}
 			op["operationId"] = name
-			op[openapi.ExtName] = name
+			// Keep the published normalized document and digest compatible.
+			op["x-cli-name"] = name
 			entry.Version, entry.Name = match[1], name
-			metadata[strings.ToUpper(method)+" "+path] = entry
+			entry.Method, entry.Path = strings.ToUpper(method), path
+			operations = append(operations, entry)
 		}
 	}
-	if len(metadata) == 0 {
+	if len(operations) == 0 {
 		return nil, nil, errors.New("OpenAPI document has no operations")
 	}
 	data, err := json.Marshal(spec)
-	return data, metadata, err
+	return data, operations, err
 }
 
 func cleanExtensionsAndRefs(value any) error {
@@ -217,8 +179,7 @@ func normalizeOperation(spec, op object, inherited any, path string) (catalog.Op
 			result.MediaTypes = append(result.MediaTypes, media)
 		}
 		slices.Sort(result.MediaTypes)
-		// All media types are retained in the catalog. Give Restish a single,
-		// deterministic media type to use when generating request help.
+		// Keep all media types in the catalog and use one deterministic default.
 		chosen := result.MediaTypes[0]
 		for _, preferred := range []string{"application/yaml", "application/json"} {
 			if _, ok := content[preferred]; ok {
@@ -229,25 +190,36 @@ func normalizeOperation(spec, op object, inherited any, path string) (catalog.Op
 			"required": result.BodyRequired,
 			"content":  object{chosen: content[chosen]},
 		}
+		result.BodyMediaType = chosen
 	}
 
+	if err := normalizeResponses(spec, op); err != nil {
+		return result, err
+	}
+	result.Short, _ = op["summary"].(string)
+	result.Deprecated, _ = op["deprecated"].(bool)
+	result.Long, err = operationHelp(spec, op, params, path, &result)
+	return result, err
+}
+
+func normalizeResponses(spec, op object) error {
 	responses, ok := op["responses"].(object)
 	if !ok || len(responses) == 0 {
 		op["responses"] = object{"default": object{"description": "Undocumented response"}}
-		return result, nil
+		return nil
 	}
 	codes := 0
-	for status, raw := range responses {
+	for _, status := range slices.Sorted(maps.Keys(responses)) {
 		if strings.HasPrefix(status, "x-") {
 			continue
 		}
 		if status != "default" && !statusCode.MatchString(status) {
-			return result, fmt.Errorf("invalid response status %q", status)
+			return fmt.Errorf("invalid response status %q", status)
 		}
 		codes++
-		response, err := referencedObject(spec, raw)
+		response, err := referencedObject(spec, responses[status])
 		if err != nil || response == nil {
-			return result, fmt.Errorf("invalid response object for %s", status)
+			return fmt.Errorf("invalid response object for %s", status)
 		}
 		if description, ok := response["description"].(string); !ok || description == "" {
 			response["description"] = "HTTP " + status
@@ -256,7 +228,7 @@ func normalizeOperation(spec, op object, inherited any, path string) (catalog.Op
 	if codes == 0 {
 		responses["default"] = object{"description": "Undocumented response"}
 	}
-	return result, nil
+	return nil
 }
 
 func normalizeParameters(spec object, path string, groups ...any) ([]any, []string, error) {
@@ -306,8 +278,8 @@ func normalizeParameters(spec object, path string, groups ...any) ([]any, []stri
 			return nil, nil, fmt.Errorf("path has no parameter %q", name)
 		}
 		if param["in"] == "query" {
-			// OpenAPI defaults query arrays to form+explode. Restish's scalar
-			// form serializer includes the key, so keep scalars in simple form.
+			// Query arrays default to repeated values. Retain the original
+			// normalized representation of scalar query parameters.
 			schema, err := referencedObject(spec, param["schema"])
 			if err != nil {
 				return nil, nil, err
@@ -325,7 +297,7 @@ func normalizeParameters(spec object, path string, groups ...any) ([]any, []stri
 		}
 		isRequired, _ := param["required"].(bool)
 		if param["in"] != "path" && isRequired {
-			required = append(required, (cli.Param{Name: name}).OptionName())
+			required = append(required, strcase.ToDelimited(name, '-'))
 		}
 	}
 	for _, match := range templateParam.FindAllStringSubmatch(path, -1) {
@@ -388,43 +360,4 @@ func hasDotSegment(path string) bool {
 		}
 	}
 	return false
-}
-
-func withoutGeneratedExample(help string) string {
-	before, after, found := strings.Cut(help, "\n## Input Example\n")
-	if !found {
-		return help
-	}
-	if next := strings.Index(after, "\n## Request Schema"); next >= 0 {
-		return before + after[next:]
-	}
-	return before
-}
-
-func validateRestishFlags(op cli.Operation) error {
-	seen := map[string]bool{}
-	for _, p := range append(slices.Clone(op.QueryParams), op.HeaderParams...) {
-		name := p.OptionName()
-		if name == "" || seen[name] || catalog.ReservedFlag(name) {
-			return fmt.Errorf("conflicting flag %q", name)
-		}
-		switch p.Type {
-		case "string", "integer", "number", "boolean", "array[string]", "array[integer]", "array[boolean]", "array[number]":
-		default:
-			return fmt.Errorf("unsupported schema %s for flag %q", p.Type, name)
-		}
-		seen[name] = true
-	}
-	return nil
-}
-
-func catalogParams(input []*cli.Param) []catalog.Param {
-	output := make([]catalog.Param, 0, len(input))
-	for _, p := range input {
-		output = append(output, catalog.Param{
-			Name: p.Name, Option: p.OptionName(), Type: p.Type, Description: p.Description,
-			Explode: p.Style == cli.StyleForm && p.Explode,
-		})
-	}
-	return output
 }

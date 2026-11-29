@@ -1,6 +1,6 @@
 # GitCode OpenAPI CLI
 
-A Go CLI generated from the [GitCode OpenAPI document](https://gitcode.com/.well-known/openapi.json) with [Restish](https://rest.sh/). The current catalog covers 312 v5 and v8 operations, including repositories, issues, pull requests and Actions.
+A Go CLI generated from the [GitCode OpenAPI document](https://gitcode.com/.well-known/openapi.json). The current catalog covers 312 v5 and v8 operations, including repositories, issues, pull requests and Actions.
 
 ## Install
 
@@ -51,7 +51,7 @@ Commands sit under the API version. Names come from the HTTP method and path. Th
 
 Responses with a JSON content type are pretty-printed. Use `--json` to require parseable JSON, `--raw` to stream the body, or `--include` to show HTTP status and headers. HTTP error statuses produce a nonzero exit code. For download endpoints, `--raw` preserves body bytes and `--no-follow` shows the redirect response.
 
-For requests with a body, pass JSON directly, use Restish shorthand, or read from a file with `--input FILE` and from stdin with `--input -`. Use `--form NAME=VALUE` for form fields and `--file NAME=PATH` for multipart uploads.
+For requests with a body, pass JSON directly, use [Restish shorthand](https://github.com/danielgtaylor/shorthand), or read from a file with `--input FILE` and from stdin with `--input -`. Use `--form NAME=VALUE` for form fields and `--file NAME=PATH` for multipart uploads.
 
 ```sh
 gitcode-openapi-cli v5 post-repos-pulls OWNER REPO --input pull-request.json
@@ -73,7 +73,7 @@ GitCode currently serves a document branded AtomGit. Generation pins requests to
 
 ## Development and releases
 
-Go 1.24 or newer builds the project. Use the Go version pinned in `.go-version` to reproduce release artifacts. The generator also needs a C compiler because the Restish OpenAPI loader imports Restish's PKCS#11 support. The released CLI binaries are built with CGo disabled.
+Go 1.24 or newer builds the project. Use the Go version pinned in `.go-version` to reproduce release artifacts. The generator and CLI build with CGo disabled.
 
 ```sh
 go test ./...
@@ -84,6 +84,6 @@ scripts/smoke.sh ./gitcode-openapi-cli
 scripts/build-release.sh dev
 ```
 
-Use `go run ./cmd/cataloggen -input /path/to/openapi.json` to build a catalog from a saved snapshot. Generation validates that every documented operation maps to exactly one CLI command and replaces incomplete response descriptions so that Restish can process them. `gitcode-openapi-cli spec` prints the count and SHA-256 of the normalized input. The command tree uses the embedded catalog, so help works offline.
+Use `go run ./cmd/cataloggen -input /path/to/openapi.json` to build a catalog from a saved snapshot. Generation validates that every documented operation maps to exactly one CLI command and repairs incomplete response descriptions before rendering command help. `gitcode-openapi-cli spec` prints the count and SHA-256 of the normalized input. The command tree uses the embedded catalog, so help works offline.
 
 The [release workflow](https://github.com/karanocave/gitcode-openapi-cli/actions/workflows/release.yml) checks the official document every few days and also runs on demand. It publishes the four native archives and a multi-platform GHCR image for each new combination of source revision and generated catalog. Releases include `catalog.json` so the embedded data can be restored from a specific build even after the upstream document changes. The image is available by release tag and as `latest`.

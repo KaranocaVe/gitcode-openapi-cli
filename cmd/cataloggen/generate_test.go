@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -99,5 +100,77 @@ func TestGenerateRejectsUnexpectedInput(t *testing.T) {
 				t.Fatalf("unexpected error: %v", err)
 			}
 		})
+	}
+}
+
+func TestGeneratePreservesReferencedSchemaHelp(t *testing.T) {
+	const source = `{
+	  "openapi": "3.0.3",
+	  "components": {
+	    "parameters": {
+	      "Conditional": {
+	        "name": "If-Match", "in": "header", "required": true,
+	        "description": "Revision constraint", "schema": {"type": "string"}
+	      }
+	    },
+	    "schemas": {
+	      "Item": {
+	        "type": "object", "required": ["id"], "properties": {
+	          "id": {"type": "integer", "description": "Item ID"},
+	          "signed": {"type": "boolean", "readOnly": true},
+	          "secret": {"type": "string", "writeOnly": true},
+	          "children": {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}
+	        }
+	      }
+	    }
+	  },
+	  "paths": {
+	    "/api/v5/items/{id}": {
+	      "patch": {
+	        "parameters": [
+	          {"$ref": "#/components/parameters/Conditional"},
+	          {"name": "pick", "in": "query", "style": "form", "explode": false,
+	           "schema": {"type": "array", "items": {"type": "integer"}}}
+	        ],
+	        "requestBody": {"content": {
+	          "application/json": {"schema": {"$ref": "#/components/schemas/Item"}}
+	        }},
+	        "responses": {"200": {
+	          "description": "Complete",
+	          "headers": {"ETag": {"schema": {"type": "string"}}},
+	          "content": {"application/json": {
+	            "schema": {"$ref": "#/components/schemas/Item"}
+	          }}
+	        }}
+	      }
+	    }
+	  }
+	}`
+	generated, count, _, err := generate([]byte(source))
+	if err != nil || count != 1 {
+		t.Fatalf("generated %d operations, err=%v", count, err)
+	}
+	var result catalog.Catalog
+	if err := json.Unmarshal(generated, &result); err != nil {
+		t.Fatal(err)
+	}
+	op := result.Commands[0]
+	if op.HeaderParams[0].Name != "If-Match" || op.HeaderParams[0].Description != "Revision constraint" ||
+		!slices.Equal(op.RequiredFlags, []string{"if-match"}) ||
+		op.QueryParams[0].Type != "array[integer]" || op.QueryParams[0].Explode {
+		t.Fatalf("incorrect header or query flags: %+v", op)
+	}
+	req, response, ok := strings.Cut(op.Long, "## Response 200 (application/json)")
+	if !ok || !strings.Contains(req, "## Request Schema (application/json)") ||
+		!strings.Contains(req, "id*: (integer) Item ID") || !strings.Contains(req, "secret: (string)") ||
+		strings.Contains(req, "signed:") || !strings.Contains(req, "<recursive ref>") ||
+		!strings.Contains(response, "signed: (boolean)") || strings.Contains(response, "secret:") ||
+		!strings.Contains(response, "Headers: ETag") {
+		t.Fatalf("incorrect request or response help:\n%s", op.Long)
+	}
+
+	unresolved := strings.Replace(source, "#/components/schemas/Item", "#/components/schemas/Missing", 1)
+	if _, _, _, err := generate([]byte(unresolved)); err == nil || !strings.Contains(err.Error(), "unresolved OpenAPI reference") {
+		t.Fatalf("unexpected missing reference error: %v", err)
 	}
 }
