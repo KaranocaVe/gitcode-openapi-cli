@@ -14,7 +14,7 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 | macOS | Apple silicon | `gitcode-openapi-cli-darwin-arm64.tar.gz` |
 
 ```sh
-go install github.com/karanocave/gitcode-openapi-cli/cmd/gitcode@main
+GOPROXY=direct go install github.com/karanocave/gitcode-openapi-cli/cmd/gitcode@main
 ```
 
 If you have multiple GitCode CLIs installed, use `command -v gitcode` to see which one your shell runs.
