@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!dist/
+!dist/bin/
+!dist/bin/linux/
+!dist/bin/linux/**/gitcode-openapi-cli
+!dist/gitcode-openapi-cli-*.tar.gz
+!dist/SHA256SUMS
