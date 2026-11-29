@@ -67,8 +67,8 @@ jobs:
         run: |
           go test ./...
           scripts/build-release.sh "$RELEASE_TAG"
-          scripts/smoke.sh dist/bin/linux/amd64/gitcode-openapi-cli
-          dist/bin/linux/amd64/gitcode-openapi-cli spec > dist/spec.json
+          scripts/smoke.sh dist/bin/linux/amd64/gitcode
+          dist/bin/linux/amd64/gitcode spec > dist/spec.json
           cp internal/catalog/catalog.json dist/catalog.json
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: steps.metadata.outputs.publish == 'true'

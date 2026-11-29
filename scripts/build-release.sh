@@ -9,11 +9,11 @@ fi
 
 for os in linux darwin; do
     for arch in amd64 arm64; do
-        binary="dist/bin/$os/$arch/gitcode-openapi-cli"
+        binary="dist/bin/$os/$arch/gitcode"
         CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build \
             -trimpath -buildvcs=false -mod=readonly \
             -ldflags="-s -w -buildid= -X main.version=$version" \
-            -o "$binary" ./cmd/gitcode-openapi-cli
+            -o "$binary" ./cmd/gitcode
     done
 done
 
@@ -27,14 +27,14 @@ dist = pathlib.Path("dist")
 checksums = []
 for os in ("darwin", "linux"):
     for arch in ("amd64", "arm64"):
-        binary = dist / "bin" / os / arch / "gitcode-openapi-cli"
+        binary = dist / "bin" / os / arch / "gitcode"
         path = dist / f"gitcode-openapi-cli-{os}-{arch}.tar.gz"
         with path.open("wb") as output, gzip.GzipFile(
             fileobj=output, filename="", mode="wb", mtime=0,
         ) as compressed, tarfile.open(
             fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT,
         ) as archive, binary.open("rb") as source:
-            info = tarfile.TarInfo("gitcode-openapi-cli")
+            info = tarfile.TarInfo("gitcode")
             info.size = binary.stat().st_size
             info.mode = 0o755
             archive.addfile(info, source)

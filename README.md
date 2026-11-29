@@ -4,7 +4,7 @@ A Go CLI generated from the [GitCode OpenAPI document](https://gitcode.com/.well
 
 ## Install
 
-Download the archive for your platform from [GitHub Releases](https://github.com/karanocave/gitcode-openapi-cli/releases) and verify it against `SHA256SUMS`. The archive contains a single executable.
+Download the archive for your platform from [GitHub Releases](https://github.com/karanocave/gitcode-openapi-cli/releases) and verify it against `SHA256SUMS`. Extract the `gitcode` executable and place it on your `PATH`.
 
 | Operating system | Architecture | Archive |
 | --- | --- | --- |
@@ -14,8 +14,10 @@ Download the archive for your platform from [GitHub Releases](https://github.com
 | macOS | Apple silicon | `gitcode-openapi-cli-darwin-arm64.tar.gz` |
 
 ```sh
-go install github.com/karanocave/gitcode-openapi-cli/cmd/gitcode-openapi-cli@main
+go install github.com/karanocave/gitcode-openapi-cli/cmd/gitcode@main
 ```
+
+If you have multiple GitCode CLIs installed, use `command -v gitcode` to see which one your shell runs.
 
 The container supports Linux amd64 and arm64. It also contains all four platform archives and their checksums in `/dist`.
 
@@ -33,18 +35,18 @@ docker rm "$container"
 ## Commands
 
 ```sh
-gitcode-openapi-cli spec
-gitcode-openapi-cli v5 --help
-gitcode-openapi-cli v8 get-repos-actions-runs --help
+gitcode spec
+gitcode v5 --help
+gitcode v8 get-repos-actions-runs --help
 
 # Anonymous repository search
-gitcode-openapi-cli v5 get-search --type repo --q ops-nn --pp 1
+gitcode v5 get-search --type repo --q ops-nn --pp 1
 
 # Read recent workflow runs
-gitcode-openapi-cli v8 get-repos-actions-runs cann ops-nn --per-page 5 --json
+gitcode v8 get-repos-actions-runs cann ops-nn --per-page 5 --json
 
 # Call a path directly
-gitcode-openapi-cli api GET '/api/v5/search?type=repo&q=ops-nn&pp=1'
+gitcode api GET '/api/v5/search?type=repo&q=ops-nn&pp=1'
 ```
 
 Commands sit under the API version. Names come from the HTTP method and path. The common repository prefix `repos/{owner}/{repo}` becomes `repos` in the command name. Other path variables appear as `by-<name>`. Supply path arguments in URL order, and use flags for query parameters. Add `--help` to see the endpoint, parameters, and request and response schemas.
@@ -54,7 +56,7 @@ Responses with a JSON content type are pretty-printed. Use `--json` to require p
 For requests with a body, pass JSON directly, use [Restish shorthand](https://github.com/danielgtaylor/shorthand), or read from a file with `--input FILE` and from stdin with `--input -`. Use `--form NAME=VALUE` for form fields and `--file NAME=PATH` for multipart uploads.
 
 ```sh
-gitcode-openapi-cli v5 post-repos-pulls OWNER REPO --input pull-request.json
+gitcode v5 post-repos-pulls OWNER REPO --input pull-request.json
 ```
 
 ## Authentication
@@ -63,10 +65,10 @@ Export a GitCode personal access token as `GITCODE_TOKEN`, or use `GC_TOKEN` as 
 
 ```sh
 # With GITCODE_TOKEN set
-gitcode-openapi-cli v5 get-user
+gitcode v5 get-user
 
 # With GITCODE_TOKEN_WORK set
-gitcode-openapi-cli --account work v5 get-user
+gitcode --account work v5 get-user
 ```
 
 GitCode currently serves a document branded AtomGit. Generation pins requests to `https://api.gitcode.com` and removes documented `access_token` query parameters in favor of Bearer authentication. Downloads may redirect to another origin, where the CLI drops credentials and custom headers.
@@ -79,11 +81,11 @@ Go 1.24 or newer builds the project. Use the Go version pinned in `.go-version` 
 go test ./...
 go run ./cmd/cataloggen
 go run ./cmd/cataloggen -check
-go build ./cmd/gitcode-openapi-cli
-scripts/smoke.sh ./gitcode-openapi-cli
+go build ./cmd/gitcode
+scripts/smoke.sh ./gitcode
 scripts/build-release.sh dev
 ```
 
-Use `go run ./cmd/cataloggen -input /path/to/openapi.json` to build a catalog from a saved snapshot. Generation validates that every documented operation maps to exactly one CLI command and repairs incomplete response descriptions before rendering command help. `gitcode-openapi-cli spec` prints the count and SHA-256 of the normalized input. The command tree uses the embedded catalog, so help works offline.
+Use `go run ./cmd/cataloggen -input /path/to/openapi.json` to build a catalog from a saved snapshot. Generation validates that every documented operation maps to exactly one CLI command and repairs incomplete response descriptions before rendering command help. `gitcode spec` prints the count and SHA-256 of the normalized input. The command tree uses the embedded catalog, so help works offline.
 
 The [release workflow](https://github.com/karanocave/gitcode-openapi-cli/actions/workflows/release.yml) checks the official document every few days and also runs on demand. It publishes the four native archives and a multi-platform GHCR image for each new combination of source revision and generated catalog. Releases include `catalog.json` so the embedded data can be restored from a specific build even after the upstream document changes. The image is available by release tag and as `latest`.

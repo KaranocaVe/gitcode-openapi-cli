@@ -21,7 +21,7 @@ func main() {
 		err = app.New(spec, version).ExecuteContext(ctx)
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "gitcode-openapi-cli:", err)
+		fmt.Fprintln(os.Stderr, "gitcode:", err)
 		os.Exit(1)
 	}
 }

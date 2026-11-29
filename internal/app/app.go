@@ -32,7 +32,7 @@ func New(spec catalog.Catalog, version string) *cobra.Command {
 func newCommand(spec catalog.Catalog, version string, origin *url.URL, getenv func(string) string) *cobra.Command {
 	opts := settings{origin: origin, getenv: getenv}
 	root := &cobra.Command{
-		Use:           "gitcode-openapi-cli",
+		Use:           "gitcode",
 		Short:         "GitCode REST API commands generated from the official OpenAPI specification",
 		Version:       version,
 		SilenceUsage:  true,

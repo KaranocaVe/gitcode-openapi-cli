@@ -31,8 +31,12 @@ jobs:
         run: scripts/build-release.sh ci
       - name: Verify catalog and archives
         run: |
-          dist/bin/linux/amd64/gitcode-openapi-cli spec | jq -e '.operations > 0' > /dev/null
           (cd dist && sha256sum --check SHA256SUMS)
+          smoke_dir=$(mktemp -d)
+          trap 'rm -rf "$smoke_dir"' EXIT
+          tar -xzf dist/gitcode-openapi-cli-linux-amd64.tar.gz -C "$smoke_dir"
+          test "$("$smoke_dir/gitcode" --version)" = 'gitcode version ci'
+          "$smoke_dir/gitcode" spec | jq -e '.operations > 0' > /dev/null
   title:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
